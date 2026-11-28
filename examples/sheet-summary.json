@@ -1,0 +1,107 @@
+{
+  "sheetId": 1,
+  "metadata": {
+    "isSampled": false
+  },
+  "availableColumns": [
+    {
+      "title": "Task Name",
+      "index": 0
+    },
+    {
+      "title": "Start",
+      "index": 1
+    },
+    {
+      "title": "Finish",
+      "index": 2
+    }
+  ],
+  "rows": [
+    {
+      "rowId": 101,
+      "cells": [
+        {
+          "columnIndex": 0,
+          "value": "Library renovation"
+        },
+        {
+          "columnIndex": 1,
+          "value": "2025-09-01"
+        },
+        {
+          "columnIndex": 2,
+          "value": "2026-08-31"
+        }
+      ]
+    },
+    {
+      "rowId": 102,
+      "cells": [
+        {
+          "columnIndex": 0,
+          "value": "Design and approvals"
+        },
+        {
+          "columnIndex": 1,
+          "value": "2025-09-01"
+        },
+        {
+          "columnIndex": 2,
+          "value": "2025-12-12"
+        }
+      ]
+    },
+    {
+      "rowId": 103,
+      "cells": [
+        {
+          "columnIndex": 0,
+          "value": "Interior construction"
+        },
+        {
+          "columnIndex": 1,
+          "value": "2025-12-15"
+        },
+        {
+          "columnIndex": 2,
+          "value": "2026-06-30"
+        }
+      ]
+    },
+    {
+      "rowId": 104,
+      "cells": [
+        {
+          "columnIndex": 0,
+          "value": "Shelving installation"
+        },
+        {
+          "columnIndex": 1,
+          "value": "2026-05-01"
+        },
+        {
+          "columnIndex": 2,
+          "value": "2026-06-15"
+        }
+      ]
+    },
+    {
+      "rowId": 105,
+      "cells": [
+        {
+          "columnIndex": 0,
+          "value": "Public reopening"
+        },
+        {
+          "columnIndex": 1,
+          "value": "2026-08-31"
+        },
+        {
+          "columnIndex": 2,
+          "value": "2026-08-31"
+        }
+      ]
+    }
+  ]
+}

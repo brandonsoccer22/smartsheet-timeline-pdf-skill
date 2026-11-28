@@ -1,0 +1,32 @@
+{
+  "sheet_id": 1,
+  "title": "Library Renovation",
+  "palette_start_year": 2023,
+  "columns": {
+    "name": "Task Name",
+    "start": "Start",
+    "finish": "Finish"
+  },
+  "rows": [
+    {
+      "id": 101,
+      "level": 0
+    },
+    {
+      "id": 102,
+      "level": 1
+    },
+    {
+      "id": 103,
+      "level": 1
+    },
+    {
+      "id": 104,
+      "level": 2
+    },
+    {
+      "id": 105,
+      "level": 1
+    }
+  ]
+}
