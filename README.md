@@ -1,57 +1,46 @@
 # Smartsheet Timeline PDF
 
-A ChatGPT and Codex skill for turning selected Smartsheet phases, activities, and milestones into a single 17 × 11-inch landscape PDF. The timeline uses two-month headers, January 1 dividers, and a repeatable calendar-year palette.
+Start with a conversation. Give the project name, owner, location and starting dates. The skill can make a practice PDF, build a private schedule from a verified Smartsheet template, refresh a one-page timeline, or compare one team's work across projects.
 
-## Refresh a timeline from Smartsheet
+## Update in ChatGPT
 
-1. Find **Smartsheet US** in the plugin directory and connect an account with access to your schedule.
-2. Install the skill using one of the options below.
-3. Start a new chat, share the link to your sheet, and ask:
+If [GitHub is connected to ChatGPT](https://help.openai.com/en/articles/11145903-connecting-github-to-chatgpt) and this repository is available, try asking in chat.
 
-   > Use the smartsheet-timeline-pdf skill and Smartsheet US to create a one-page timeline PDF from this sheet. Set up a profile for this sheet and keep the same year colors on later refreshes.
+> Update my installed smartsheet-timeline-pdf skill from https://github.com/brandonsoccer22/smartsheet-timeline-pdf-skill. Use the entire smartsheet-timeline-pdf folder on main, including its scripts and templates. Preserve my private settings. Check the installed version and confirm that demo_project.py is present. If you can't update the installed skill, give me the latest skill ZIP and upload instructions.
 
-The connected workflow reads the saved schedule without a separate Smartsheet API token. A PDF refresh is read-only. The skill can also help with separately requested sheet edits.
+The current version is **2.0.0**. Reading GitHub alone does not confirm an installation. If the skill was shared by someone else, you may need the owner to update it.
 
-### Install in ChatGPT
+**Manual installation or update** — [Download the skill ZIP](https://github.com/brandonsoccer22/smartsheet-timeline-pdf-skill/releases/latest/download/smartsheet-timeline-pdf.zip). In ChatGPT, open **Plugins → Skills → Add → Upload from your computer**. Choose the downloaded ZIP, follow any review or replacement prompts and check which version is active. Use the named skill ZIP. GitHub's automatic source archives include the whole repository. [ChatGPT Skills help](https://help.openai.com/en/articles/20001066-skills-in-chatgpt)
 
-Clone or download this repository and ZIP just the `smartsheet-timeline-pdf` folder. From the repository root on macOS or Linux:
+### Try it without an account connection
 
-```bash
-zip -r smartsheet-timeline-pdf.zip smartsheet-timeline-pdf
+Start a new chat and say
+
+> Use Smartsheet Timeline PDF to make a practice project. Ask me for the project details and three starting dates, then make the PDF. Don't change anything in Smartsheet.
+
+Use fictional answers. For example, try North Plant, Example District, North County, with design starting February 1, site preparation July 12 and assembly May 6, all in 2027. The one-page **TEST ONLY** PDF should show an August 15, 2027 finish. This uses fictional calendar-day durations and requires Python file execution. It creates no live sheet.
+
+## Use a real schedule
+
+- **Create a project.** Connect Smartsheet US with your own account. Identify a native sheet template, its verified start tasks and an owner-only destination workspace. Ask the assistant to review the details before creating anything. The [connector workflow](smartsheet-timeline-pdf/references/chatgpt.md) depends on the available read and write actions. The public examples contain no live template or workspace.
+- **Refresh an existing PDF.** Give the assistant the sheet link and ask for a one-page overview or a numbered [five-section exhibit](smartsheet-timeline-pdf/references/exhibit.md). A refresh reads the saved schedule. You can also supply a matching Excel export. Use your own private layout, logo and palette for a custom exhibit.
+- **Compare workloads.** Ask for [a group's timeline across projects](smartsheet-timeline-pdf/references/workload.md). The HTML report shows overlaps and lets you expand individual activities. Overlapping dates alone cannot establish how many hours someone has available.
+- **Check dependencies.** Ask which independent dates drive the schedule. The skill checks the native predecessor links and flags missing information for review.
+
+Keep credentials out of chat. Use the connected app for hosted access. Store private mappings separately from the installed skill so you can update it safely.
+
+## Local use with Codex or Claude Code
+
+Open this repository and ask the assistant to follow [SKILL.md](smartsheet-timeline-pdf/SKILL.md). For a standalone installation use the released skill folder. With Python 3.10+ and [uv](https://docs.astral.sh/uv/getting-started/installation/), try these commands from a clean checkout.
+
+```sh
+cd smartsheet-timeline-pdf
+uv sync --locked
+uv run scripts/demo_project.py practice.pdf --project "North Plant" --owner "Example District" --location "North County" --design 2027-02-01 --site 2027-07-12 --assembly 2027-05-06
+uv run scripts/render_timeline.py ../examples/sheet-summary.json profiles/example.json overview.pdf --as-of 2026-01-15
+uv run python -m unittest discover -s tests
 ```
 
-In eligible ChatGPT workspaces, open **Plugins → Skills → Add → Upload from your computer** and select the ZIP. Upload availability depends on your workspace settings. [ChatGPT Skills documentation](https://help.openai.com/en/articles/20001066-skills-in-chatgpt)
+The [original example](examples/sheet-summary.json) uses a fictional sheet and [overview profile](smartsheet-timeline-pdf/profiles/example.json). Select 1–24 dated rows and keep the palette anchor year consistent across refreshes. Choose `--period quarterly` or `--period two-month`.
 
-### Install in Codex
-
-From the repository root, copy the entire skill folder into your user skills directory:
-
-```bash
-mkdir -p ~/.agents/skills
-cp -R smartsheet-timeline-pdf ~/.agents/skills/
-```
-
-Start a new Codex chat and invoke `$smartsheet-timeline-pdf`. The copy includes the renderer and profile template. [Codex skill installation paths](https://developers.openai.com/api/reference/cli)
-
-## Try the renderer locally
-
-This example uses a fictional schedule and works without a Smartsheet connection. Run from the repository root with Python 3.9 or later:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install reportlab
-python smartsheet-timeline-pdf/scripts/render_timeline.py \
-  examples/sheet-summary.json \
-  smartsheet-timeline-pdf/profiles/example.json \
-  example-timeline.pdf --as-of 2026-01-15
-```
-
-### Use your own schedule
-
-- Save a complete, unsampled Smartsheet US `get_sheet_summary` result as JSON. Use its `structuredContent` object. The [synthetic summary](examples/sheet-summary.json) shows the expected fields.
-- Copy the [example profile](smartsheet-timeline-pdf/profiles/example.json) and set the sheet ID, title, column titles, and row IDs. The profile order controls the PDF order. Levels 0, 1, and 2 control emphasis and indentation. Use an optional `label` to shorten a row title.
-- Select 1–24 dated rows spanning at most six calendar years. A row with identical start and finish dates appears as a milestone. Keep `palette_start_year` fixed between runs to preserve the color assigned to each calendar year.
-- Run the renderer with your summary, profile, output path, and snapshot date. Use a fresh output filename for each refresh.
-
-The [skill instructions](smartsheet-timeline-pdf/SKILL.md) cover sheet lookup, date columns, and checking the finished PDF.
+For live local work, follow [direct API setup](smartsheet-timeline-pdf/references/api.md). The masked prompt and terminal fallback save settings locally. Let the assistant prepare the private project profile and verify the template. Keep private files in the ignored profiles directory and generated reports in output. Never distribute a working folder containing credentials or project data.
