@@ -142,15 +142,19 @@ def _contacts(value, separator):
             raise ValueError('Check the contact names and addresses in the assignment column.')
         yield name or email, (email or name).casefold()
     elif isinstance(value, str):
-        # A comma can be part of a person's name. Split only verified separators.
+        # The connector flattens shared contacts as "Name <address>, Name <address>".
+        # A comma inside a display name (Last, First) stays with that contact.
         entries = value.replace(separator, '\n').splitlines() if separator else [value]
         for entry in entries:
-            if label := entry.strip():
-                match = re.fullmatch(r'(.+?)\s*<([^<>\s]+@[^<>\s]+)>', label)
-                if match:
+            parts = re.split(r'(?<=>)\s*,\s*', entry.strip()) if separator else [entry.strip()]
+            matches = [re.fullmatch(r'(.+?)\s*<([^<>\s]+@[^<>\s]+)>', part) for part in parts]
+            if all(matches):
+                for match in matches:
                     yield match[1].strip(), match[2].casefold()
-                else:
-                    yield label, label.casefold()
+            elif len(parts) > 1 and any(matches):
+                raise ValueError('Check the incomplete contact list in the assignment column.')
+            elif label := entry.strip():
+                yield label, label.casefold()
     else:
         raise ValueError('Read assignment values as contacts or complete names.')
 

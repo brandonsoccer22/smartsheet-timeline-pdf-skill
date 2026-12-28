@@ -164,6 +164,36 @@ class PeopleReportTests(unittest.TestCase):
         self.assertIn('Activity 2.1', html)
         self.assertNotIn('Activity 2.2', html)
 
+    def test_connector_shared_contacts_keep_names_and_addresses_separate(self):
+        alex, casey = ('alex' + '@example.invalid', 'casey' + '@example.invalid')
+        shared = f'Alex Park <{alex}>, Gray, Casey <{casey}>'
+        sources = [assigned(1, shared, f'Alex Park <{alex}>'),
+                   assigned(2, f'Gray, Casey <{casey.upper()}>, Alex P <{alex}>;Sam\nTaylor')]
+        picker = build_report(self.profile, sources, day(1), people=True)
+        for label in ('Alex Park', 'Gray, Casey', 'Sam', 'Taylor'):
+            self.assertIn(f'<h2>{label}</h2>', picker)
+        self.assertEqual(picker.count('<h2>'), 4)
+        self.assertEqual(picker.count('Activity 1.1'), 2)
+        for who in ('Alex Park', 'alex p', alex.upper(), 'Gray, Casey', casey):
+            with self.subTest(who=who):
+                html = build_report(self.profile, sources, day(1), only_person=who)
+                self.assertEqual(html.count('Activity 1.1'), 1)
+                self.assertEqual(html.count('Activity 2.1'), 1)
+                is_alex = who.lower().startswith('alex')
+                self.assertEqual('Activity 1.2' in html, is_alex)
+                self.assertNotIn('Casey' if is_alex else 'Alex', html)
+                self.assertNotIn('@example.invalid', html)
+
+    def test_incomplete_connector_contact_list_requires_review(self):
+        address = 'alex' + '@example.invalid'
+        sources = [assigned(1, f'Alex <{address}>, Casey'), self.south]
+        with self.assertRaisesRegex(ValueError, 'incomplete contact list'):
+            build_report(self.profile, sources, day(1), people=True)
+        self.profile['projects'][0]['assignee_separator'] = ','
+        html = build_report(self.profile, sources, day(1), only_person=address)
+        self.assertIn('Activity 1.1', html)
+        self.assertNotIn('Casey', html)
+
     def test_contact_identity_and_ambiguity(self):
         a = {'name': 'Sam <R>', 'email': 'sam1' + '@example.invalid'}
         b = dict(a, email='sam2' + '@example.invalid')
