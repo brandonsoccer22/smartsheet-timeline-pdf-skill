@@ -19,6 +19,9 @@ h2 {font-size:24px; margin:0; letter-spacing:-.02em}
 .warning {background:#fcf3de; color:#6a4a09; border-left:3px solid #c09c56; margin:0 0 18px; padding:8px 12px; max-width:none}
 header .warning {margin:14px 0 0}
 header .warning b {display:block}
+header details {margin:16px 0; background:white; border:1px solid var(--line); border-radius:7px; overflow:hidden}
+header details p,header details .warning {margin:8px 12px; font-size:14px}
+header details summary {padding:10px 12px}
 .scroll {overflow:auto}
 .row {display:grid; grid-template-columns:290px 220px 1fr; break-inside:avoid; border-bottom:1px solid var(--line)}
 .row>div {padding:14px 10px; align-self:center}

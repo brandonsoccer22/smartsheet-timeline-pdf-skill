@@ -52,6 +52,109 @@ def summary(sheet_id):
     }
 
 
+def assigned(sheet_id, *names):
+    sheet = summary(sheet_id)
+    sheet['availableColumns'].append({'index': 3, 'title': 'Assigned To'})
+    sheet['metadata'].update(rowsInSheet=len(names), filtersApplied='None',
+                             columnsSelected='Task Name, Start, Finish, Assigned To')
+    source = sheet['rows'][0]['cells']
+    sheet['rows'] = []
+    for i, name in enumerate(names, 1):
+        cells = [dict(c) for c in source]
+        cells[0]['value'] = f'Activity {sheet_id}.{i}'
+        cells.append({'columnIndex': 3, 'value': name})
+        sheet['rows'].append({'rowId': 10 + i, 'rowNumber': i, 'cells': cells})
+    return sheet
+
+
+class PeopleReportTests(unittest.TestCase):
+    def setUp(self):
+        self.profile = {'title': 'Assignments', 'projects': [
+            {'project': 'North', 'sheet_id': 1, 'assignee_column': 'Assigned To'},
+            {'project': 'South', 'sheet_id': 2, 'assignee_column': 'Assigned To'},
+            {'project': 'West', 'excluded_reason': 'Missing assignment column.'},
+        ]}
+        self.north = assigned(1, 'Alex;Kim', 'ALEX', 'Kim', None)
+        self.south = assigned(2, 'Alexis', 'Alex')
+        self.sources = [self.south, self.north]
+
+    def test_single_person_exact_and_in_sheet_order(self):
+        self.north['rows'].reverse()
+        html = build_report(self.profile, self.sources, day(1), only_person='  alex  ')
+        self.assertIn('2 of 2 projects shown', html)
+        self.assertIn('Up to 2 at once', html)
+        self.assertIn('Activity 2.2', html)
+        self.assertLess(html.index('Activity 1.1'), html.index('Activity 1.2'))
+        for text in ('Alexis', 'Kim', 'Activity 2.1', 'Activity 1.3', 'Activity 1.4'):
+            self.assertNotIn(text, html)
+        self.assertIn('Missing assignment column.', html)
+        self.assertEqual(html.count('<details><summary>Assignment coverage'), 1)
+        self.assertIn('2 projects checked · 1 excluded', html)
+        self.assertLess(html.index('</details>'), html.index('role="radiogroup"'))
+        self.assertIn('without assignments', html)
+        with self.assertRaisesRegex(ValueError, 'No exact assignment'):
+            build_report(self.profile, self.sources, day(1), only_person='Al')
+
+    def test_selector_renders_each_person_once_and_preserves_display_names(self):
+        self.south = assigned(2, 'Kim, Alex', 'Last, First')
+        sources = [self.north, self.south]
+        html = build_report(self.profile, sources, day(1), people=True)
+        self.assertIn('aria-label="Person"', html)
+        self.assertEqual(html.count('<h2>Alex</h2>'), 1)
+        self.assertIn('<h2>Kim</h2>', html)
+        self.assertIn('<h2>Last, First</h2>', html)
+        self.profile['projects'][1]['assignee_separator'] = ','
+        html = build_report(self.profile, sources, day(1), only_person='Kim')
+        self.assertIn('Activity 2.1', html)
+        self.assertNotIn('Activity 2.2', html)
+
+    def test_contact_identity_and_ambiguity(self):
+        a = {'name': 'Sam <R>', 'email': 'sam1' + '@example.invalid'}
+        b = dict(a, email='sam2' + '@example.invalid')
+        sources = [assigned(1, [a, a, {'name': 'Kim'}], b), assigned(2, a['email'].upper())]
+        for mode in ({'people': True}, {'only_person': 'Sam <R>'}):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, 'Ambiguous'):
+                build_report(self.profile, sources, day(1), **mode)
+        html = build_report(self.profile, sources, day(1), only_person=a['email'])
+        self.assertIn('Sam &lt;R&gt;', html)
+        self.assertIn('2 of 2 projects shown', html)
+        self.assertEqual(html.count('Activity 1.1'), 1)
+        self.assertNotIn('Activity 1.2', html)
+        self.assertNotIn('@', html.split('</style>')[1])
+
+    def test_rollups_are_excluded_and_missing_dates_preserved(self):
+        self.north['rows'][1]['parentId'] = 11
+        self.south['rows'][1]['cells'][1]['value'] = None
+        html = build_report(self.profile, self.sources, day(1), only_person='Alex')
+        self.assertNotIn('Activity 1.1', html)
+        self.assertIn('Activity 1.2', html)
+        self.assertIn('Activity 2.2', html)
+        self.assertIn('Assignments missing dates', html)
+        self.assertIn('Insufficient coverage', html)
+        self.north['rows'][1]['cells'][2]['value'] = None
+        html = build_report(self.profile, self.sources, day(1), only_person='Alex')
+        self.assertIn('Activity 1.2', html)
+        self.assertNotIn('class="chart', html)
+
+    def test_missing_or_incomplete_assignment_sources(self):
+        for field, value in [('rowsInSheet', 7), ('isSampled', True), ('filtersApplied', 'Open'),
+                             ('columnsSelected', 'Task Name, Start, Finish')]:
+            sheet = assigned(1, 'Alex')
+            sheet['metadata'][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                build_report(self.profile, [sheet, self.south], day(1), people=True)
+        self.north['rows'][1]['rowId'] = 11
+        with self.assertRaisesRegex(ValueError, 'row numbers'):
+            build_report(self.profile, self.sources, day(1), people=True)
+        sources = [assigned(1, ''), assigned(2, None)]
+        html = build_report(self.profile, sources, day(1), people=True)
+        self.assertIn('No assigned activities found', html)
+        self.assertNotIn('No overlap', html)
+        self.profile['projects'][1].pop('assignee_column')
+        with self.assertRaisesRegex(ValueError, 'assignee_column'):
+            build_report(self.profile, sources, day(1), people=True)
+
+
 class WorkloadReportTests(unittest.TestCase):
     def setUp(self):
         self.profile = {'title': 'Workload', 'projects': [project('North', 1)]}

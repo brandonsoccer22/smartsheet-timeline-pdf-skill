@@ -1,4 +1,4 @@
-"""Render a private, offline group review from saved Smartsheet summaries."""
+"""Render a private, offline group or assignment review from saved Smartsheet summaries."""
 
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
@@ -24,8 +24,8 @@ class Task:
     project: str
     name: str
     number: int
-    start: date
-    finish: date
+    start: date | None
+    finish: date | None
     link: str
     details: tuple = ()
 
@@ -53,7 +53,7 @@ def overlap_windows(intervals):
     return windows
 
 
-def read_groups(profile, summaries):
+def _sources(profile, summaries):
     projects = profile['projects']
     names = [p['project'].strip().casefold() for p in projects]
     ids = [p['sheet_id'] for p in projects if 'sheet_id' in p]
@@ -71,14 +71,19 @@ def read_groups(profile, summaries):
     if {p['sheet_id'] for p in included} != set(sources) or len(sources) != len(summaries):
         raise ValueError('Provide exactly one snapshot per included project. Omit excluded sheets.')
 
-    groups = defaultdict(list)
     for project in included:
         sheet = sources[project['sheet_id']]
         if sheet['metadata'].get('filtersApplied') not in (None, 'None', ''):
-            raise ValueError('Use unfiltered snapshots for group review.')
+            raise ValueError('Use unfiltered snapshots for schedule review.')
         link = sheet.get('permalink') or ''
         if not re.fullmatch(r'https://app\.smartsheet\.com/sheets/[a-zA-Z0-9_-]+', link):
             link = ''
+        yield project, sheet, link
+
+
+def read_groups(profile, summaries):
+    groups = defaultdict(list)
+    for project, sheet, link in _sources(profile, summaries):
         numbers = {r['rowId']: r['rowNumber'] for r in sheet['rows']}
         if not project['groups']:
             raise ValueError(f"Map at least one group for {project['project']}.")
@@ -112,6 +117,130 @@ def read_groups(profile, summaries):
     return groups
 
 
+def _contacts(value, separator):
+    """Yield a display name and identity. Never split a contact's structured name."""
+    if value is None:
+        return
+    if isinstance(value, dict) and 'values' in value:
+        value = value['values']
+    if isinstance(value, list):
+        for item in value:
+            yield from _contacts(item, None)
+    elif isinstance(value, dict):
+        name, email = ((value.get(key) or '').strip() for key in ('name', 'email'))
+        if not name and not email:
+            raise ValueError('Check the contact names and addresses in the assignment column.')
+        yield name or email, (email or name).casefold()
+    elif isinstance(value, str):
+        # A comma can be part of a person's name. Split only verified separators.
+        entries = value.replace(separator, '\n').splitlines() if separator else [value]
+        for entry in entries:
+            if label := entry.strip():
+                match = re.fullmatch(r'(.+?)\s*<([^<>\s]+@[^<>\s]+)>', label)
+                if match:
+                    yield match[1].strip(), match[2].casefold()
+                else:
+                    yield label, label.casefold()
+    else:
+        raise ValueError('Read assignment values as contacts or complete names.')
+
+
+def _assignment_columns(project, sheet):
+    name = project['project']
+    columns = project.get('columns', DEFAULT_COLUMNS)
+    titles = [columns[k] for k in ('name', 'start', 'finish')] + [project.get('assignee_column')]
+    if not all(isinstance(t, str) and t.strip() for t in titles) or len(set(titles)) != 4:
+        raise ValueError(f'{name} needs distinct task, start, finish and assignee_column titles.')
+    selected = sheet['metadata'].get('columnsSelected')
+    if isinstance(selected, str):
+        selected = None if selected.casefold() == 'all columns' else [s.strip() for s in selected.split(',')]
+    indexes = []
+    for title in titles:
+        hits = [c['index'] for c in sheet['availableColumns'] if c['title'] == title]
+        if len(hits) != 1 or (selected is not None and title not in selected):
+            raise ValueError(f'{name} needs the exact column {title!r} in the snapshot.')
+        indexes.append(hits[0])
+    if len(set(indexes)) != 4:
+        raise ValueError(f'{name} has duplicate column indexes.')
+    return indexes
+
+
+def read_people(profile, summaries, only_person=None):
+    """Keep actual assignments separate from manually selected group sections."""
+    assignments, aliases, notes = defaultdict(list), defaultdict(dict), []
+    flat = []
+    rollups = 0
+    for project, sheet, link in _sources(profile, summaries):
+        name, meta = project['project'], sheet['metadata']
+        rows = sorted(sheet['rows'], key=lambda r: r['rowNumber'])
+        if (meta.get('isSampled') is not False or 'filtersApplied' not in meta
+                or meta.get('rowsInSheet') != len(rows)
+                or any(meta.get(k, len(rows)) != len(rows) for k in ('rowsActual', 'rowsInFilter'))):
+            raise ValueError(f'{name} needs a complete, unsampled and unfiltered sheet.')
+        task, start, finish, owner = _assignment_columns(project, sheet)
+        separator = project.get('assignee_separator', ';')
+        if separator not in (';', ',', '\n'):
+            raise ValueError('Use a semicolon, comma or newline for assignee_separator.')
+        parents = {r['parentId'] for r in rows if r.get('parentId') is not None}
+        seen = set()
+        unassigned = summaries_skipped = 0
+        for n, row in enumerate(rows, 1):
+            if (row['rowNumber'] != n or type(row['rowId']) is not int or row['rowId'] <= 0
+                    or row['rowId'] in seen
+                    or (row.get('parentId') is not None and row['parentId'] not in seen)):
+                raise ValueError(f'Check {name} row numbers, IDs and parent links.')
+            seen.add(row['rowId'])
+            if row['rowId'] in parents or row.get('hasChildren') or row.get('isParent'):
+                summaries_skipped += 1
+                continue
+            cells = {c['columnIndex']: c.get('value') for c in row['cells']}
+            if len(cells) != len(row['cells']):
+                raise ValueError(f'{name} row {n} has duplicate cells.')
+            contacts = list(_contacts(cells.get(owner), separator))
+            if not contacts:
+                unassigned += 1
+                continue
+            try:
+                dates = [date.fromisoformat(cells[k][:10]) if cells.get(k) else None for k in (start, finish)]
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f'Check the dates on {name} row {n}.') from exc
+            if all(dates) and dates[1] < dates[0]:
+                raise ValueError(f'{name} row {n} finishes before its start.')
+            activity = Task(name, cells.get(task) or 'Untitled row', n, *dates, link)
+            for label, identity in contacts:
+                aliases[identity].setdefault(label.casefold(), label)
+                if not assignments[identity] or assignments[identity][-1] != activity:
+                    assignments[identity].append(activity)
+        if unassigned:
+            notes.append(f'{name} · {unassigned} {"row" if unassigned == 1 else "rows"} without assignments.')
+        if summaries_skipped:
+            rollups += summaries_skipped
+        elif rows:
+            flat.append(name)
+        else:
+            notes.append(f'{name} · Empty sheet.')
+    if rollups:
+        notes.append(f'Excluded {rollups} summary {"row" if rollups == 1 else "rows"}.')
+    if flat:
+        notes.append(f'No hierarchy detected for {", ".join(flat)}. Check for assignments on summary rows.')
+    if only_person is not None:
+        key = only_person.strip().casefold()
+        matches = [person for person in aliases if key == person or key in aliases[person]]
+        if not matches:
+            raise ValueError('No exact assignment found. Check the name, address and sheet coverage.')
+        if len(matches) > 1:
+            raise ValueError('Ambiguous name. Choose the exact contact address.')
+        assignments = {matches[0]: assignments[matches[0]]}
+    groups = {}
+    for identity, tasks in assignments.items():
+        labels = aliases[identity]
+        label = next((v for k, v in labels.items() if k != identity), next(iter(labels.values())))
+        if label.casefold() in groups:
+            raise ValueError('Ambiguous name. Choose an exact contact address with --person.')
+        groups[label.casefold()] = (label, tasks)
+    return dict(groups[k] for k in sorted(groups)), notes
+
+
 def fmt(day):
     return f'{day:%b} {day.day}, {day.year}'
 
@@ -120,7 +249,17 @@ def span(start, finish):
     return fmt(start) if start == finish else f'{fmt(start)} – {fmt(finish)}'
 
 
-def render_group(group, tasks, projects):
+def render_group(group, tasks, projects, *, people=False):
+    undated = [t for t in tasks if not (t.start and t.finish)]
+    tasks = [t for t in tasks if t.start and t.finish]
+    coverage = ''
+    if undated:
+        entries = ''.join(f'<li>{escape(t.project)} · Row {t.number} · {escape(t.name)}</li>'
+                          for t in undated)
+        coverage = (f'<h3>Assignments missing dates</h3><ul>{entries}</ul>'
+                    '<p>These rows are excluded from the timeline and overlap counts.</p>')
+    if not tasks:
+        return f'<section><h2>{escape(group)}</h2>{coverage}</section>'
     windows = overlap_windows((t.project, t.start, t.finish) for t in tasks)
     mapped = {t.project for t in tasks}
     missing = [escape(name) for name in projects if name not in mapped]
@@ -145,9 +284,9 @@ def render_group(group, tasks, projects):
             parts.append(f'<i style="{bounds(a, b)}">{label}</i>')
         return ''.join(parts)
 
-    coverage = ''
     if missing:
-        coverage = f'<p class="warning">No rows selected for {", ".join(missing)}. Work may be missing.</p>'
+        warning = 'No dated assignments found for' if people else 'No rows selected for'
+        coverage += f'<p class="warning">{warning} {", ".join(missing)}. Work may be missing.</p>'
     lines = grid()
 
     def render_row(t):
@@ -179,7 +318,7 @@ def render_group(group, tasks, projects):
     width = 515 + (len(boundaries) - 1) * 63
     peak_label = f'Up to {peak} at once' if peak > 1 else 'No overlap'
     if len(mapped) < 2:
-        overlaps = '<li>At least two projects with dates are needed to compare this group.</li>'
+        overlaps = '<li>At least two projects with dates are needed to compare schedules.</li>'
         peak_label = 'Insufficient coverage'
     density = ' long' if len(boundaries) > 11 else ''
     return f"""<section>
@@ -193,32 +332,55 @@ def render_group(group, tasks, projects):
         </section>"""
 
 
-def build_report(profile, summaries, as_of, *, only_group=None):
-    groups = read_groups(profile, summaries)
+def build_report(profile, summaries, as_of, *, only_group=None, people=False, only_person=None):
+    if sum((people, only_group is not None, only_person is not None)) > 1:
+        raise ValueError('Choose one group, one person or the people selector.')
+    people = people or only_person is not None
+    if people:
+        groups, warnings = read_people(profile, summaries, only_person)
+    else:
+        groups, warnings = read_groups(profile, summaries), []
     if only_group is not None:
         if only_group not in groups:
             raise ValueError(f'Unknown group. Choose one of {", ".join(groups)}.')
         groups = {only_group: groups[only_group]}
     projects = [p['project'] for p in profile['projects'] if 'excluded_reason' not in p]
-    exclusions = ''.join(
+    coverage = ''.join(
         f'<p class="warning"><b>Excluded from comparison · {escape(p["project"])}</b> '
         f'{escape(p["excluded_reason"])}</p>'
         for p in profile['projects'] if 'excluded_reason' in p)
     title = escape(profile['title'])
     styles = Path(__file__).with_name('workload.css').read_text(encoding='utf-8')
+    target = 'Person' if people else 'Group'
+    if people:
+        coverage += ''.join(f'<p>{escape(w)}</p>' for w in warnings)
+        if coverage:
+            excluded = len(profile['projects']) - len(projects)
+            coverage = (f'<details><summary>Assignment coverage · {len(projects)} '
+                        f'{"project" if len(projects) == 1 else "projects"} checked · '
+                        f'{excluded} excluded</summary>{coverage}</details>')
+        if not groups:
+            coverage += '<p class="warning">No assigned activities found. Check the assignment columns.</p>'
     views = []
     for i, (group, tasks) in enumerate(groups.items()):
         views.append(f'<input type="radio" name="group" id="g{i}" {"checked" if not i else ""}>'
-                     f'<label for="g{i}">{escape(group)}</label>{render_group(group, tasks, projects)}')
+                     f'<label for="g{i}">{escape(group)}</label>'
+                     f'{render_group(group, tasks, projects, people=people)}')
     note = f'<p>{escape(profile["note"])}</p>' if profile.get('note') else ''
+    hint = ''
+    if len(groups) > 1:
+        hint = ('Choose a person to see their assigned tasks. ' if people
+                else 'Choose a group to see its schedule. ')
+    links = ('Project links open the source sheets. '
+             if any(t.link for tasks in groups.values() for t in tasks) else '')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{styles}</style></head>
 <body><main><header><div>Schedule review &nbsp; / &nbsp; {fmt(as_of)}</div><h1>{title}</h1>
-<p>Dates include the finish day. Overlaps show when projects run together.
-Check staffing and hours before judging capacity.</p>{exclusions}</header>
-<div class="views" role="radiogroup" aria-label="Group">{''.join(views)}</div>
-<footer>{note}<p>Project links open the source sheets. Print the selected group or save it as a PDF.</p>
+<p>{hint}Dates include the finish day. Overlaps show when projects run together.
+Check staffing and hours before judging capacity.</p>{coverage}</header>
+<div class="views" role="radiogroup" aria-label="{target}">{''.join(views)}</div>
+<footer>{note}<p>{links}Print the selected view or save it as a PDF.</p>
 </footer></main></body></html>"""
 
 
@@ -228,12 +390,16 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('summaries', type=Path, nargs='+')
     parser.add_argument('--as-of', required=True, type=date.fromisoformat)
-    parser.add_argument('--group', help='Include only this exact group in the report')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--group', help='Include only this exact group in the report')
+    mode.add_argument('--people', action='store_true', help='Switch between assigned people')
+    mode.add_argument('--person', help='Include only this exact contact name or address')
     args = parser.parse_args()
     try:
         profile = json.loads(args.profile.read_text(encoding='utf-8'))
         sheets = [json.loads(path.read_text(encoding='utf-8')) for path in args.summaries]
-        report = build_report(profile, sheets, args.as_of, only_group=args.group)
+        report = build_report(profile, sheets, args.as_of, only_group=args.group,
+                              people=args.people, only_person=args.person)
         with args.output.open('x', encoding='utf-8') as out:
             out.write(report)
     except (KeyError, OSError, ValueError, TypeError, OverflowError, AttributeError) as exc:
