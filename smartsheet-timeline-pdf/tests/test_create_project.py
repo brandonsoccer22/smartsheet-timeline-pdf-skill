@@ -1,5 +1,6 @@
 from contextlib import redirect_stdout
 from copy import deepcopy
+from datetime import date
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -107,6 +108,33 @@ class CreateTests(TestCase):
         self.post.assert_not_called()
         self.put.assert_not_called()
         self.assertEqual(list(self.folder.iterdir()), [self.req])
+
+    @patch('reportlab.rl_config.invariant', True)  # Freeze PDF timestamps and document IDs.
+    def test_assigned_to_preserves_dependencies_and_printed_exhibit(self):
+        layout = read(cfg.ROOT / 'templates/exhibit-layout.json')
+        starts = app.inputs(self.request, layout)
+        project = self.folder / 'project.json'
+        app.save_json(project, dict(self.request['project'], sheet_id=33))
+
+        def inspect_and_render(sheet, filename):
+            inspection = app.inspect_schedule(sheet, layout, 33, 22, 1000, self.request['name'], starts)
+            self.get.side_effect = [sheet, {'version': sheet['version']}]
+            summary = app.api.fetch_summary('fixture', 33, layout['columns'])
+            output = self.folder / filename
+            app.render_exhibit(summary, inspection[1], project, output, date(2027, 1, 1))
+            return inspection, summary, output.read_bytes()
+
+        baseline = inspect_and_render(self.saved, 'baseline.pdf')
+        self.assertTrue(baseline[2].startswith(b'%PDF-'))
+        contact = {'objectType': 'CONTACT', 'name': 'Alex Morgan'}
+        for kind, value in [('CONTACT_LIST', contact),
+                            ('MULTI_CONTACT_LIST', {'objectType': 'MULTI_CONTACT', 'values': [contact]})]:
+            with self.subTest(kind=kind):
+                sheet = deepcopy(self.saved)
+                sheet['columns'].append({'id': 15, 'index': 5, 'title': 'Assigned To', 'type': kind})
+                sheet['rows'][3]['cells'].append({'columnId': 15, 'value': contact['name'],
+                                                 'objectValue': value})
+                self.assertEqual(inspect_and_render(sheet, kind + '.pdf'), baseline)
 
     def test_creation_rebinds_and_accepts_recalculated_critical_path(self):
         self.assertEqual(self.run_job(), 33)
