@@ -101,4 +101,10 @@ Use the same authentication to save a private three-column snapshot for the over
 uv run scripts/exhibit_from_api.py snapshot --sheet-id 1001 output/job-snapshot.json
 ```
 
-Only task and date cells are retained. For predecessor analysis or backups, use the full connector workflow. If direct access is unavailable, use an authorized connector snapshot or [the offline export workflow](exhibit.md#render-from-an-excel-export).
+By default, the client keeps only the mapped task and date cells. To opt into a private assignment snapshot for [person filtering](workload.md#find-one-persons-tasks-or-build-a-picker), use the verified column name for each source.
+
+```sh
+uv run scripts/exhibit_from_api.py snapshot --sheet-id 1001 --assignee-column "Assigned To" output/north-assignments.json
+```
+
+The extra field can include names and contact addresses. Use it only for person reports and keep these files private. A missing or ambiguous column needs review. For predecessor analysis or backups, use the full connector workflow. If direct access is unavailable, use an authorized connector snapshot or [the offline export workflow](exhibit.md#render-from-an-excel-export).

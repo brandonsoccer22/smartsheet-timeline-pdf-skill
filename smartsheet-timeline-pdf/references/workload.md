@@ -1,6 +1,56 @@
-# Compare one group across project schedules
+# Compare tasks by person or team
 
-Use [the workload renderer](../scripts/render_workload.py) for a separate, local HTML report. Switch groups in the file or print the selected view. It reads saved snapshots only. It creates no Smartsheet assets and needs no credentials.
+Use [the workload renderer](../scripts/render_workload.py) to generate an interactive HTML file from saved Smartsheet schedules. Open it in a browser, select a person or team and print the selected view if desired. Each file is a dated snapshot. Refresh it by reading the source sheets again. No sheet edits or new reports in Smartsheet are required.
+
+## Start in chat
+
+- Ask which projects to include if unclear. Use verified current schedules, one per project. Show the selected names and flag missing access, stale sources, duplicate versions and test sheets. Never assume a search found every project.
+- **A team or a section** uses the agreed heading and its activities. Use the [group instructions](#choose-sources-and-rows) below. For a single team use `--group`. If the user wants a picker, map all requested groups and omit that switch.
+- **A person** uses explicit assignments. Ask for clarification if a name might mean either a person or the whole team they lead. Never assign every activity in a section to its lead. If assignment data is missing, name the affected sheets and offer the section view. Never infer an empty workload or add columns on a read-only request.
+- **Practice** uses `python scripts/demo_workload.py people.html`. It supplies fictional assignments across three projects without contacting Smartsheet. Choose Alex Morgan to see three projects overlap on February 15–19, 2027. Check that West Park row 5, “Final inspection,” needs an owner. Add `--person "Alex Morgan"` to generate a single-person file. Keep practice and live data separate.
+
+## Check assignments
+
+For each new live schedule and before filtering any workload report, use complete, unfiltered snapshots and the private profile described below. Run the check yourself. The HTML lists gaps without listing assignee names.
+
+```sh
+python scripts/render_workload.py people.json check.html north.json south.json --as-of 2027-01-15 --check-assignments
+```
+
+- Check each task, including milestones, named tasks without dates and dated rows without titles. Skip confirmed summary rows and blank spacers. A parent’s owner does not carry over to its children. Count shared work as covered if at least one person is assigned. Treat blanks, “TBD” and “Unassigned” as gaps. Confirm that free text identifies a person before counting it. A department alone is insufficient.
+- If a sheet has no assignment column, keep its task and date snapshot and omit `assignee_column` in the check profile only. Report ownership as **unverified** and ask once where assignments are tracked. Exclude that source with a reason from person reports. Offer a team comparison.
+- Report missing owners by project, parent block when available, row number and task. Ask in small batches, for example “Who should handle Final inspection at West Park? Are any of these rows intentionally unassigned, such as holidays?” Distinguish confirmed exceptions from open questions. Deliver the PDF regardless. Get explicit approval before editing and recheck after any approved changes.
+- The full picker shows gap details. A single-person file shows only warnings and counts for unassigned work. Keep the detailed check private.
+
+## Find one person's tasks or build a picker
+
+1. Check the assignment column for each project, usually an Assigned To contact column. Ask before relying on a free-text field. Obtain a complete, unfiltered snapshot with the task title, native start and finish, and assignment field. Follow the [version and completeness checks](../SKILL.md#read-and-verify-the-target). For the [local API](api.md#other-reports), request the assignment field explicitly. With the connected app, pass the four exact titles to `get_sheet_summary`. If any rows are missing, resolve them or exclude the sheet with a reason. Preserve row IDs, row numbers and available parent IDs.
+2. Prepare the profile privately. Match each snapshot by numeric sheet ID. Use the optional `columns` mapping shown in the group example for different scheduling headers. Keep a neutral report title and note. Do not include unrelated people's names in them.
+
+```json
+{
+  "title": "Project assignments",
+  "projects": [
+    {"project": "North", "sheet_id": 1001, "assignee_column": "Assigned To"},
+    {"project": "South", "sheet_id": 1002, "assignee_column": "Lead"},
+    {"project": "West", "excluded_reason": "No assignment column."}
+  ]
+}
+```
+
+3. Preserve structured contacts when available. For text, use one full name per value. Semicolons and newlines separate multiple names. Use `"assignee_separator": ","` only for a verified comma-separated list where names do not themselves contain commas. Ask which contact is intended if two people have the same name. Use an exact name or an unambiguous contact address. Do not match a substring.
+4. For a request about one person, use `--person` to include only their tasks. For a team-wide file with a person selector, use `--people`. The picker includes **all** people and their tasks in the downloaded file even when a single person is visible. Keep reports and snapshots private. Use a fresh filename.
+
+```sh
+python scripts/render_workload.py people.json selected.html north.json south.json --as-of 2027-01-15 --person "Alex Morgan"
+python scripts/render_workload.py people.json picker.html north.json south.json --as-of 2027-01-15 --people
+```
+
+5. Check the scope and show any gaps. A shared task appears under each assigned person. Known parent summaries are skipped. If the connector omits hierarchy, check for assignments on summary rows before interpreting the totals. Tasks missing either date appear separately. Overlaps count distinct projects, preserve gaps and include both endpoints. They measure calendar concurrency. Hours, availability and effort are needed to assess capacity.
+
+## Native Smartsheet option
+
+For ongoing use, a [Row Report](https://help.smartsheet.com/articles/529454-view-your-assigned-tasks) can span accessible project sheets. Choose the source sheets, show Sheet Name, task, start, finish and Assigned To, and filter the contact column by a specific person. Use **Current User** for a viewer's own work. Keep test sheets out. Confirm the source set when adding projects. Edits in a report can update the source sheets. Only create or modify a report when requested.
 
 ## Choose sources and rows
 
