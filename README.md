@@ -8,7 +8,7 @@ If [GitHub is connected to ChatGPT](https://help.openai.com/en/articles/11145903
 
 > Update my installed smartsheet-timeline-pdf skill from https://github.com/brandonsoccer22/smartsheet-timeline-pdf-skill. Use the entire smartsheet-timeline-pdf folder on main, including its scripts and templates. Preserve my private settings. Check the installed version and confirm that demo_workload.py is present. If you can't update the installed skill, give me the latest skill ZIP and upload instructions.
 
-The current version is **2.1.0**. Reading GitHub alone does not confirm an installation. If the skill was shared by someone else, you may need the owner to update it.
+The current version is **2.1.1**. Reading GitHub alone does not confirm an installation. If the skill was shared by someone else, you may need the owner to update it.
 
 **Manual installation or update** — [Download the skill ZIP](https://github.com/brandonsoccer22/smartsheet-timeline-pdf-skill/releases/latest/download/smartsheet-timeline-pdf.zip). In ChatGPT, open **Plugins → Skills → Add → Upload from your computer**. Choose the downloaded ZIP, follow any review or replacement prompts and check which version is active. Use the named skill ZIP. GitHub's automatic source archives include the whole repository. [ChatGPT Skills help](https://help.openai.com/en/articles/20001066-skills-in-chatgpt)
 
@@ -36,6 +36,12 @@ For a real review, use any of these requests and identify the current sheets to 
 - “Compare the full Engineering sections and let me expand each project’s activities.”
 
 The [workload guide](smartsheet-timeline-pdf/references/workload.md) covers the read-only report, its assignment requirements and a live Smartsheet Row Report. If a sheet only has team headings, the assistant can compare those sections. Individual reporting requires explicit assignments. Keep the full selector private because it contains every person's tasks.
+
+For a live view in Smartsheet, try this request.
+
+> Create a native Row Report using only the two test sheets I name. Show each task, project, assignee and dates. Check for missing owners, then filter for one person and verify their shared tasks.
+
+Use [the native report instructions](smartsheet-timeline-pdf/references/workload.md#native-smartsheet-option) to change the selection. Adding a contact column to the schedule keeps the branded timeline PDF layout intact.
 
 ## Use a real schedule
 
