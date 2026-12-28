@@ -1,0 +1,169 @@
+from datetime import date
+import unittest
+
+from scripts.render_workload import build_report, overlap_windows, read_groups
+
+
+def day(n):
+    return date(2027, 1, n)
+
+
+class OverlapTests(unittest.TestCase):
+    def test_inclusive_boundary_and_one_day_milestone(self):
+        rows = [('West', day(1), day(5)), ('North', day(5), day(8)),
+                ('East', day(5), day(5))]
+        self.assertEqual(overlap_windows(rows), [
+            (day(5), day(5), ('East', 'North', 'West')),
+        ])
+
+    def test_multiple_tasks_count_once_and_gaps_are_preserved(self):
+        rows = [('North', day(1), day(4)), ('North', day(2), day(5)),
+                ('North', day(6), day(6)), ('North', day(8), day(9))]
+        self.assertEqual(overlap_windows(rows), [])
+        self.assertEqual(overlap_windows(rows + [('South', day(3), day(9))]), [
+            (day(3), day(6), ('North', 'South')),
+            (day(8), day(9), ('North', 'South')),
+        ])
+
+    def test_project_change_splits_windows_even_at_same_count(self):
+        rows = [('North', day(1), day(4)), ('West', day(1), day(2)),
+                ('East', day(3), day(4))]
+        self.assertEqual(overlap_windows(rows), [
+            (day(1), day(2), ('North', 'West')),
+            (day(3), day(4), ('East', 'North')),
+        ])
+
+
+def project(name, sheet_id):
+    return {'project': name, 'sheet_id': sheet_id,
+            'groups': {'Design': [{'id': 11, 'name': 'Preliminary'}]}}
+
+
+def summary(sheet_id):
+    columns = ['Task Name', 'Start', 'Finish']
+    cells = ['Preliminary', '2027-01-02T08:00:00Z', '2027-01-05T16:59:59Z']
+    return {
+        'sheetId': sheet_id, 'sheetName': f'Schedule {sheet_id}',
+        'metadata': {'isSampled': False},
+        'availableColumns': [{'index': i, 'title': t} for i, t in enumerate(columns)],
+        'rows': [{'rowId': 11, 'rowNumber': 1, 'cells': [
+            {'columnIndex': i, 'value': v} for i, v in enumerate(cells)
+        ]}],
+    }
+
+
+class WorkloadReportTests(unittest.TestCase):
+    def setUp(self):
+        self.profile = {'title': 'Workload', 'projects': [project('North', 1)]}
+
+    def test_escapes_project_names_and_resolves_rows_per_sheet(self):
+        self.profile['projects'].append(project('East & <West>', 2))
+        html = build_report(self.profile, [summary(2), summary(1)], day(1))
+        self.assertIn('East &amp; &lt;West&gt;', html)
+        self.assertNotIn('East & <West>', html)
+        self.assertIn('North', html)
+
+    def test_rejects_unreliable_snapshots(self):
+        for case in ('sampled', 'wrong sheet', 'missing', 'duplicate', 'renamed', 'reversed'):
+            data = summary(1)
+            rows = data['rows']
+            if case == 'sampled':
+                data['metadata']['isSampled'] = True
+            elif case == 'wrong sheet':
+                data['sheetId'] = 2
+            elif case == 'missing':
+                rows.clear()
+            elif case == 'duplicate':
+                rows.append(rows[0])
+            elif case == 'renamed':
+                rows[0]['cells'][0]['value'] = 'Client review'
+            else:
+                rows[0]['cells'][2]['value'] = '2027-01-01'
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                build_report(self.profile, [data], day(1))
+
+    def test_rejects_duplicate_project_or_sheet(self):
+        for extra, sheets in [(project('North', 2), [summary(1), summary(2)]),
+                              (project('West', 1), [summary(1)])]:
+            profile = dict(self.profile, projects=self.profile['projects'] + [extra])
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                build_report(profile, sheets, day(1))
+
+    def test_single_group_omits_other_charts_and_escapes_coverage(self):
+        self.profile['projects'].append(project('East & South', 2))
+        self.profile['projects'][0]['groups']['Shop'] = [{'id': 11, 'name': 'Preliminary'}]
+        sheets = [summary(1), summary(2)]
+        report = build_report(self.profile, sheets, day(1), only_group='Shop')
+        self.assertIn('Shop', report)
+        self.assertNotIn('Design', report)
+        self.assertIn('East &amp; South', report)
+        with self.assertRaises(ValueError):
+            build_report(self.profile, sheets, day(1), only_group='Unknown')
+
+    def test_rejects_filtered_or_duplicate_snapshots(self):
+        data = summary(1)
+        with self.assertRaises(ValueError):
+            build_report(self.profile, [data, data], day(1))
+        data['metadata']['filtersApplied'] = 'Status=In Progress'
+        with self.assertRaises(ValueError):
+            build_report(self.profile, [data], day(1))
+
+    def test_excluded_project_has_no_coverage_warning_or_count(self):
+        self.profile['projects'].append({
+            'project': 'West & <East>', 'sheet_id': 2, 'excluded_reason': 'Old <dates>.',
+        })
+        html = build_report(self.profile, [summary(1)], day(1))
+        self.assertEqual(html.count('West &amp; &lt;East&gt;'), 1)
+        self.assertIn('Old &lt;dates&gt;.', html)
+        self.assertIn('1 of 1 projects shown', html)
+        self.assertNotIn('No rows selected', html)
+        self.assertNotIn('No overlap', html)
+        self.assertIn('Insufficient coverage', html)
+        with self.assertRaisesRegex(ValueError, 'Omit excluded'):
+            build_report(self.profile, [summary(1), summary(2)], day(1))
+
+    def test_exclusion_requires_an_explanation_instead_of_groups(self):
+        for excluded in ({'project': 'West', 'excluded_reason': ' '},
+                         {**project('West', 2), 'excluded_reason': 'Stale.'}):
+            profile = dict(self.profile, projects=[project('North', 1), excluded])
+            with self.subTest(excluded=excluded), self.assertRaises(ValueError):
+                build_report(profile, [summary(1)], day(1))
+
+    def test_full_section_uses_parent_span_and_collapsed_activities(self):
+        entries = self.profile['projects'][0]['groups']['Design']
+        entries[0]['summary'] = True
+        north = summary(1)
+        for index, (title, date) in enumerate([('Start', '2027-01-02'), ('End', '2027-01-05')], 2):
+            entries.append({'name': title, 'id': 10 + index})
+            north['rows'].append({
+                'rowId': 10 + index, 'rowNumber': index, 'cells': [
+                    {'columnIndex': 0, 'value': title}, {'columnIndex': 1, 'value': date},
+                    {'columnIndex': 2, 'value': date},
+                ],
+            })
+        self.profile['projects'].append(project('South', 2))
+        sources = [north, summary(2)]
+        parent, other = read_groups(self.profile, sources)['Design']
+        self.assertEqual((parent.project, other.project), ('North', 'South'))
+        self.assertEqual([child.name for child in parent.details], ['Start', 'End'])
+        html = build_report(self.profile, sources, day(1))
+        self.assertIn('<details><summary>', html)
+        detail = html.split('<details>')[1].split('</details>')[0]
+        self.assertIn('Start · Row 2', detail)
+        self.assertIn('End · Row 3', detail)
+        self.assertIn('Jan 2, 2027 – Jan 5, 2027', html.split('<ul>')[1])
+        north['rows'][-1]['rowNumber'] = 4
+        with self.assertRaisesRegex(ValueError, 'expected row 3, found row 4'):
+            build_report(self.profile, sources, day(1))
+        north['rows'][-1]['rowNumber'] = 3
+        north['rows'][-1]['cells'][-1]['value'] = '2027-01-06'
+        with self.assertRaisesRegex(ValueError, 'row 3 falls outside summary row 1'):
+            build_report(self.profile, sources, day(1))
+
+    def test_rejects_misplaced_or_incomplete_summary(self):
+        task = {'id': 11, 'name': 'Preliminary'}
+        parent = {**task, 'summary': True}
+        for entries in ([parent], [task, parent], [parent, parent], [{**task, 'summary': 'true'}]):
+            self.profile['projects'][0]['groups']['Design'] = entries
+            with self.subTest(entries=entries), self.assertRaisesRegex(ValueError, 'summary'):
+                build_report(self.profile, [summary(1)], day(1))

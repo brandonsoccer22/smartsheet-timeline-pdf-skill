@@ -1,0 +1,67 @@
+{
+  "sections": [
+    "Engineering",
+    "Site construction",
+    "Agency review",
+    "Client review",
+    "Equipment"
+  ],
+  "columns": {
+    "name": "Task Name",
+    "start": "Start",
+    "finish": "Finish"
+  },
+  "rows": [
+    {
+      "project_heading": true
+    },
+    {
+      "name": "Engineering"
+    },
+    {
+      "name": "Site layout",
+      "section": 0
+    },
+    {
+      "name": "Design complete",
+      "section": 0,
+      "milestone": true
+    },
+    {
+      "name": "Site construction"
+    },
+    {
+      "name": "Site preparation",
+      "section": 1
+    },
+    {
+      "name": "Installation",
+      "section": 1
+    },
+    {
+      "name": "Agency review"
+    },
+    {
+      "name": "Permit review",
+      "section": 2
+    },
+    {
+      "name": "Client review"
+    },
+    {
+      "name": "Drawing review",
+      "section": 3
+    },
+    {
+      "name": "Equipment"
+    },
+    {
+      "name": "Assembly",
+      "section": 4
+    },
+    {
+      "name": "Delivery",
+      "section": 4
+    }
+  ]
+}

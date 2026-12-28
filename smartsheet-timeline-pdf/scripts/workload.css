@@ -1,0 +1,74 @@
+* {box-sizing:border-box}
+:root {color-scheme:light; --ink:#162f40; --muted:#466173; --line:#d4dfe2; --teal:#215f5c}
+body {margin:0; background:#f3f6f5; color:var(--ink); font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main {margin:auto; max-width:1400px; padding:clamp(16px,4vw,58px)}
+header div,h3,.axis {text-transform:uppercase; font-size:12px; font-weight:700; letter-spacing:.08em; color:var(--teal)}
+h1 {font-size:clamp(30px,4vw,46px); letter-spacing:-.035em; line-height:1.12; margin:12px 0}
+p {max-width:94ch; margin:8px 0; color:var(--muted)}
+.views {display:flex; flex-wrap:wrap; gap:7px; margin:28px 0 18px}
+input {position:absolute; opacity:0; width:1px; height:1px}
+label {padding:9px 16px; background:#fff; color:var(--muted); cursor:pointer; font-weight:600; border:1px solid var(--line); border-radius:7px}
+label:hover {border-color:var(--teal)}
+input:checked + label {color:#fff; background:var(--teal); border-color:var(--teal)}
+input:focus-visible + label {outline:3px solid #ba6e26; outline-offset:2px}
+section {order:1; display:none; width:100%; margin-top:10px; padding:clamp(16px,2vw,30px); background:white; border:1px solid var(--line); border-radius:12px}
+input:checked + label + section {display:block}
+.heading {display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:6px; margin-bottom:16px}
+h2 {font-size:24px; margin:0; letter-spacing:-.02em}
+.heading b {font-size:14px; color:var(--teal)}
+.warning {background:#fcf3de; color:#6a4a09; border-left:3px solid #c09c56; margin:0 0 18px; padding:8px 12px; max-width:none}
+header .warning {margin:14px 0 0}
+header .warning b {display:block}
+.scroll {overflow:auto}
+.row {display:grid; grid-template-columns:290px 220px 1fr; break-inside:avoid; border-bottom:1px solid var(--line)}
+.row>div {padding:14px 10px; align-self:center}
+.row:nth-child(even) {background:#f6f9f9}
+summary {cursor:pointer; color:var(--teal); font-size:14px; font-weight:600; padding:8px 10px; background:#edf4f3; border-bottom:1px solid var(--line); break-after:avoid}
+summary:hover {background:#e0eeec}
+summary:focus-visible {outline:2px solid #ba6e26; outline-offset:-3px}
+details .row>div {padding-block:9px}
+details .row>div:first-child {padding-left:22px; border-left:3px solid #a6c9c6}
+details .row b {font-size:13px; font-weight:500}
+details .row small {font-size:14px; color:var(--ink)}
+details em {background:#637f97; height:10px; top:calc(50% - 5px)}
+.axis {background:#e8f0ef; border-top:1px solid var(--line)}
+.axis div {padding-block:10px}
+a {text-underline-offset:3px; text-decoration-color:#8cb1b4; color:var(--ink)}
+small {display:block; font-size:13px; color:var(--muted)}
+.dates {font-size:14px; font-variant-numeric:tabular-nums}
+.row .track {position:relative; align-self:stretch; border-right:1px solid var(--line)}
+i,em {position:absolute}
+i {top:0; bottom:0; border-left:1px solid var(--line); display:grid; place-items:center; font-style:normal; letter-spacing:0}
+em {background:#347977; min-width:2px; height:16px; top:calc(50% - 8px); border-radius:4px}
+h3 {margin:28px 0 8px}
+ul {margin:0; padding:0; list-style:none}
+li {display:flex; align-items:baseline; gap:6px 16px; flex-wrap:wrap; border-top:1px solid var(--line); padding:11px 0; break-inside:avoid}
+li b {min-width:211px; font-size:14px}
+li span {color:#754b16; font-weight:600; min-width:80px}
+footer {font-size:14px}
+footer p {max-width:115ch}
+@media screen and (max-width:740px) {
+    .views {gap:6px}
+    label {padding:8px 12px; font-size:14px}
+    .chart {min-width:0!important}
+    .row {grid-template-columns:55% 45%}
+    .row>div {padding:10px 6px; overflow-wrap:anywhere}
+    .row .track {grid-column:1/-1; height:36px; border-top:1px solid var(--line)}
+    .axis .track i {font-size:10px; text-align:center; line-height:1.2}
+    .long .axis .track i:not(:first-child,:last-child) {color:transparent}
+    .long .axis .track i {white-space:nowrap}
+    .long .axis .track i:last-child {justify-content:end}
+    li div {width:100%}
+}
+@page {size:17in 11in; margin:.55in}
+@media print {
+    body {background:white; print-color-adjust:exact; -webkit-print-color-adjust:exact}
+    main,section {max-width:none; padding:0; border:none}
+    .views {display:block}
+    input,label,footer p:last-child {display:none}
+    .scroll {overflow:visible}
+    .chart {min-width:0!important}
+    .row {grid-template-columns:26% 21% 1fr}
+    .axis {font-size:10px}
+    h3 {break-after:avoid}
+}
