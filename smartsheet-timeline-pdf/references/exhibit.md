@@ -13,6 +13,12 @@ A review or PDF request is read-only. The following native steps apply only afte
 3. Once reviewed, use [Save as Template](https://help.smartsheet.com/articles/522123-creating-using-templates) with sheet data and formatting. Keep the clean source for revisions. For a new job, use [private API creation](api.md#create-a-private-project) or **Use Template**. Verify each new ID and its dependencies before updating any dates. Large or unusual projects may need their own baseline.
 4. A live [row report](https://help.smartsheet.com/learning-track/level-1-foundations/reports) can consolidate sheets with consistent columns. For a full group view, agree on a group value for every relevant task, including child rows. Filtering on titles alone misses activities. Report edits can change source sheets. Keep the [local comparison](workload.md) for read-only analysis.
 
+### Revise a private template
+
+After authorization, back up the maintenance sheet and record its ID and version. For individual reporting, append a blank **Assigned To** Contact List column to the maintenance sheet. Allow multiple contacts for shared tasks. Keep sample people out of the template. Verify existing values, formulas and dependency links before saving a new native template version with sheet data and formatting. Disable copied workflows, recipients and external links. Keep the previous version available for rollback. Existing projects stay separate.
+
+Test a new private sheet from that version. Verify the column type, hierarchy and dependencies. Compare the rendered PDF with the same title, dates, layout and report date before and after assigning fictional contacts. The exhibit reads the mapped task and date columns. Keep assignments out of the PDF. After verification, select the new template with `uv run scripts/setup.py --change-template` and update private handoff notes separately.
+
 ### Verify a native template
 
 - Check both direct and inherited workspace access. Before changing a new source, capture its version, columns, rows and structured predecessor links. For a downloadable backup, export Excel and Microsoft Project XML from Gantt. Verify the exports against the saved rows. Retain the original sheet. These exports do not capture every Smartsheet setting.
