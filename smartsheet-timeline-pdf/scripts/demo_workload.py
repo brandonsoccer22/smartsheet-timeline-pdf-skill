@@ -22,6 +22,7 @@ def example():
             ('Site layout', '2027-02-08', '2027-03-12', ['Alex Morgan']),
             ('Design check', '2027-03-15', '2027-03-26', ['Jordan Lee', 'Sam Rivera']),
             ('Installation', '2027-06-14', '2027-07-09', ['Sam Rivera']),
+            ('Final inspection', '2027-07-12', '2027-07-12', []),
         ],
         'East Ridge': [
             ('Survey review', '2027-02-15', '2027-02-26', ['Alex Morgan']),

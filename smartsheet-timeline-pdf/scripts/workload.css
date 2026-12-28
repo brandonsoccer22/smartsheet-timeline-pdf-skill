@@ -22,6 +22,8 @@ header .warning b {display:block}
 header details {margin:16px 0; background:white; border:1px solid var(--line); border-radius:7px; overflow:hidden}
 header details p,header details .warning {margin:8px 12px; font-size:14px}
 header details summary {padding:10px 12px}
+header details li {padding:8px 12px; overflow-wrap:anywhere}
+header details li span {font-variant-numeric:tabular-nums}
 .scroll {overflow:auto}
 .row {display:grid; grid-template-columns:290px 220px 1fr; break-inside:avoid; border-bottom:1px solid var(--line)}
 .row>div {padding:14px 10px; align-self:center}

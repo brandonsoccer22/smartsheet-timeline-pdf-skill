@@ -78,6 +78,62 @@ class PeopleReportTests(unittest.TestCase):
         self.south = assigned(2, 'Alexis', 'Alex')
         self.sources = [self.south, self.north]
 
+    def test_audit_groups_unowned_work_without_showing_contacts(self):
+        sheet = assigned(1, 'Parent owner', '  ', 'TBD', ['Unassigned', 'Kim'], [], '—', None)
+        parent, undated, milestone, shared, spacer, unnamed, task = sheet['rows']
+        for child in sheet['rows'][1:]:
+            child['parentId'] = parent['rowId']
+        parent['cells'][0]['value'] = 'Assembly & test'
+        undated['cells'][0]['value'] = '<Inspect>'
+        undated['cells'] = undated['cells'][:1]
+        milestone['cells'][2]['value'] = milestone['cells'][1]['value']
+        spacer['cells'] = []
+        unnamed['cells'][0]['value'] = ''
+        sources = [sheet, self.south]
+        html = build_report(self.profile, sources, day(1), check_assignments=True)
+        self.assertIn('4 of 5 tasks without assignments', html)
+        self.assertIn('Who should own this work?', html)
+        self.assertIn('Assembly &amp; test', html)
+        self.assertIn('All 2 tasks have an assignment.', html)
+        for item in ('Row 2', '&lt;Inspect&gt;', 'Row 3', 'Untitled row', 'Activity 1.7'):
+            self.assertIn(item, html)
+        for item in ('Row 4', 'Row 5', 'Alex', 'Parent owner', 'Kim', 'radiogroup', 'overlap'):
+            self.assertNotIn(item, html.split('<body>')[1])
+        selector = build_report(self.profile, sources, day(1), people=True)
+        self.assertIn('4 of 5 tasks without assignments', selector)
+        self.assertIn('Activity 1.4', selector)
+        self.assertNotIn('TBD', selector)
+        self.assertNotIn('Unassigned', selector)
+        selected = build_report(self.profile, sources, day(1), only_person='Alex')
+        self.assertIn('4 of 5 tasks without assignments', selected)
+        self.assertNotIn('Inspect', selected)
+        self.assertNotIn('Assembly', selected)
+
+    def test_audit_distinguishes_unknown_coverage_from_empty_cells(self):
+        self.profile['projects'][0].pop('assignee_column')
+        north = summary(1)
+        north['metadata'].update(rowsInSheet=1, filtersApplied=None)
+        html = build_report(self.profile, [north, assigned(2, '  ')], day(1), check_assignments=True)
+        self.assertIn('Unable to verify assignments', html)
+        self.assertIn('North · 1 unverified', html)
+        self.assertIn('South · 1 unassigned', html)
+        self.assertIn('Which column', html)
+        self.assertIn('Preliminary', html)
+        self.assertNotIn('No assigned activities', html)
+        self.assertRaises(ValueError, build_report, self.profile, self.sources, day(1),
+                          check_assignments=True, people=True)
+        self.profile['projects'][0]['assignee_column'] = 'Missing'
+        with self.assertRaisesRegex(ValueError, 'exact column'):
+            build_report(self.profile, [north, self.south], day(1), check_assignments=True)
+
+    def test_audit_rejects_incomplete_input_and_checks_no_match(self):
+        with self.assertRaisesRegex(ValueError, '--check-assignments'):
+            build_report(self.profile, [assigned(1, 'TBA'), assigned(2, None)], day(1),
+                         only_person='Alex')
+        self.north['metadata']['rowsInSheet'] += 1
+        with self.assertRaisesRegex(ValueError, 'complete'):
+            build_report(self.profile, self.sources, day(1), check_assignments=True)
+
     def test_single_person_exact_and_in_sheet_order(self):
         self.north['rows'].reverse()
         html = build_report(self.profile, self.sources, day(1), only_person='  alex  ')

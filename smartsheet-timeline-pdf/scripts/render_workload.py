@@ -17,6 +17,8 @@ else:
 
 DAY = timedelta(days=1)
 DEFAULT_COLUMNS = {'name': 'Task Name', 'start': 'Start', 'finish': 'Finish'}
+PLACEHOLDERS = {'unassigned', 'not assigned', 'tbd', 'tba', 'to be determined',
+                'to be assigned', 'none', 'n/a', 'unknown', '-', '–', '—', '?'}
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,14 @@ class Task:
     finish: date | None
     link: str
     details: tuple = ()
+
+
+@dataclass
+class AssignmentCheck:
+    project: str
+    available: bool
+    gaps: list[tuple[int, str, str]]
+    total: int = 0
 
 
 def overlap_windows(intervals):
@@ -145,11 +155,13 @@ def _contacts(value, separator):
         raise ValueError('Read assignment values as contacts or complete names.')
 
 
-def _assignment_columns(project, sheet):
+def _assignment_columns(project, sheet, check_only):
     name = project['project']
     columns = project.get('columns', DEFAULT_COLUMNS)
-    titles = [columns[k] for k in ('name', 'start', 'finish')] + [project.get('assignee_column')]
-    if not all(isinstance(t, str) and t.strip() for t in titles) or len(set(titles)) != 4:
+    titles = [columns[k] for k in ('name', 'start', 'finish')]
+    if not check_only or 'assignee_column' in project:
+        titles.append(project.get('assignee_column'))
+    if not all(isinstance(t, str) and t.strip() for t in titles) or len(set(titles)) != len(titles):
         raise ValueError(f'{name} needs distinct task, start, finish and assignee_column titles.')
     selected = sheet['metadata'].get('columnsSelected')
     if isinstance(selected, str):
@@ -160,15 +172,17 @@ def _assignment_columns(project, sheet):
         if len(hits) != 1 or (selected is not None and title not in selected):
             raise ValueError(f'{name} needs the exact column {title!r} in the snapshot.')
         indexes.append(hits[0])
-    if len(set(indexes)) != 4:
+    if len(set(indexes)) != len(titles):
         raise ValueError(f'{name} has duplicate column indexes.')
+    if len(indexes) == 3:
+        indexes.append(None)
     return indexes
 
 
-def read_people(profile, summaries, only_person=None):
+def read_people(profile, summaries, only_person=None, *, check_only=False):
     """Keep actual assignments separate from manually selected group sections."""
     assignments, aliases, notes = defaultdict(list), defaultdict(dict), []
-    flat = []
+    flat, checks = [], []
     rollups = 0
     for project, sheet, link in _sources(profile, summaries):
         name, meta = project['project'], sheet['metadata']
@@ -177,28 +191,41 @@ def read_people(profile, summaries, only_person=None):
                 or meta.get('rowsInSheet') != len(rows)
                 or any(meta.get(k, len(rows)) != len(rows) for k in ('rowsActual', 'rowsInFilter'))):
             raise ValueError(f'{name} needs a complete, unsampled and unfiltered sheet.')
-        task, start, finish, owner = _assignment_columns(project, sheet)
+        task, start, finish, owner = _assignment_columns(project, sheet, check_only)
+        check = AssignmentCheck(name, owner is not None, [])
+        checks.append(check)
         separator = project.get('assignee_separator', ';')
         if separator not in (';', ',', '\n'):
             raise ValueError('Use a semicolon, comma or newline for assignee_separator.')
         parents = {r['parentId'] for r in rows if r.get('parentId') is not None}
-        seen = set()
-        unassigned = summaries_skipped = 0
+        seen, headings = set(), {}
+        summaries_skipped = 0
         for n, row in enumerate(rows, 1):
             if (row['rowNumber'] != n or type(row['rowId']) is not int or row['rowId'] <= 0
                     or row['rowId'] in seen
                     or (row.get('parentId') is not None and row['parentId'] not in seen)):
                 raise ValueError(f'Check {name} row numbers, IDs and parent links.')
             seen.add(row['rowId'])
-            if row['rowId'] in parents or row.get('hasChildren') or row.get('isParent'):
-                summaries_skipped += 1
-                continue
             cells = {c['columnIndex']: c.get('value') for c in row['cells']}
             if len(cells) != len(row['cells']):
                 raise ValueError(f'{name} row {n} has duplicate cells.')
-            contacts = list(_contacts(cells.get(owner), separator))
+            title = str(cells.get(task) or '').strip()
+            block = headings.get(row.get('parentId'), '')
+            if row['rowId'] in parents or row.get('hasChildren') or row.get('isParent'):
+                headings[row['rowId']] = title or block or f'Row {n}'
+                summaries_skipped += 1
+                continue
+            if not (title or cells.get(start) or cells.get(finish)):
+                continue
+            title = title or 'Untitled row'
+            check.total += 1
+            raw_owner = cells.get(owner) if check.available else None
+            contacts = [(label, key) for label, key in _contacts(raw_owner, separator)
+                        if key not in PLACEHOLDERS]
             if not contacts:
-                unassigned += 1
+                check.gaps.append((n, block, title))
+                continue
+            if check_only:
                 continue
             try:
                 dates = [date.fromisoformat(cells[k][:10]) if cells.get(k) else None for k in (start, finish)]
@@ -206,13 +233,11 @@ def read_people(profile, summaries, only_person=None):
                 raise ValueError(f'Check the dates on {name} row {n}.') from exc
             if all(dates) and dates[1] < dates[0]:
                 raise ValueError(f'{name} row {n} finishes before its start.')
-            activity = Task(name, cells.get(task) or 'Untitled row', n, *dates, link)
+            activity = Task(name, title, n, *dates, link)
             for label, identity in contacts:
                 aliases[identity].setdefault(label.casefold(), label)
                 if not assignments[identity] or assignments[identity][-1] != activity:
                     assignments[identity].append(activity)
-        if unassigned:
-            notes.append(f'{name} · {unassigned} {"row" if unassigned == 1 else "rows"} without assignments.')
         if summaries_skipped:
             rollups += summaries_skipped
         elif rows:
@@ -227,7 +252,8 @@ def read_people(profile, summaries, only_person=None):
         key = only_person.strip().casefold()
         matches = [person for person in aliases if key == person or key in aliases[person]]
         if not matches:
-            raise ValueError('No exact assignment found. Check the name, address and sheet coverage.')
+            raise ValueError('No exact assignment found. Check the name and run --check-assignments '
+                             'before interpreting the workload.')
         if len(matches) > 1:
             raise ValueError('Ambiguous name. Choose the exact contact address.')
         assignments = {matches[0]: assignments[matches[0]]}
@@ -238,7 +264,39 @@ def read_people(profile, summaries, only_person=None):
         if label.casefold() in groups:
             raise ValueError('Ambiguous name. Choose an exact contact address with --person.')
         groups[label.casefold()] = (label, tasks)
-    return dict(groups[k] for k in sorted(groups)), notes
+    return dict(groups[k] for k in sorted(groups)), notes, checks
+
+
+def assignment_status(checks, *, show_rows):
+    """Keep missing tasks outside individual timelines, even in a filtered file."""
+    result = []
+    for check in checks:
+        project = escape(check.project)
+        count = len(check.gaps)
+        tasks = f'{check.total} {"task" if check.total == 1 else "tasks"}'
+        if not check.available:
+            message = (f'Unable to verify assignments for {tasks}. '
+                       'Which column or source records the people responsible?')
+        elif count:
+            message = (f'{count} of {tasks} without assignments. Who should own this work? '
+                       'Confirm any rows that intentionally have no owner.')
+        else:
+            message = ('No task rows to check.' if not check.total else
+                       'The task has an assignment.' if check.total == 1 else
+                       f'All {tasks} have an assignment.')
+        if not check.available or count:
+            result.append(f'<p class="warning"><b>{project}</b>{message}</p>')
+        elif show_rows:
+            result.append(f'<p><strong>{project}</strong> · {message}</p>')
+        if show_rows and count:
+            rows = ''.join(f'<li><span>Row {n}</span>'
+                           + (f'<strong>{escape(block)}</strong> · ' if block else '')
+                           + f'{escape(title)}</li>' for n, block, title in check.gaps)
+            state = 'unassigned' if check.available else 'unverified'
+            expanded = ' open' if count <= 5 else ''
+            result.append(f'<details{expanded}><summary>{project} · {count} {state}</summary>'
+                          f'<ul>{rows}</ul></details>')
+    return ''.join(result)
 
 
 def fmt(day):
@@ -332,12 +390,13 @@ def render_group(group, tasks, projects, *, people=False):
         </section>"""
 
 
-def build_report(profile, summaries, as_of, *, only_group=None, people=False, only_person=None):
-    if sum((people, only_group is not None, only_person is not None)) > 1:
-        raise ValueError('Choose one group, one person or the people selector.')
-    people = people or only_person is not None
+def build_report(profile, summaries, as_of, *, only_group=None, people=False, only_person=None,
+                 check_assignments=False):
+    if sum((people, only_group is not None, only_person is not None, check_assignments)) > 1:
+        raise ValueError('Choose a group, a person, the people selector or an assignment check.')
+    people = people or only_person is not None or check_assignments
     if people:
-        groups, warnings = read_people(profile, summaries, only_person)
+        groups, warnings, checks = read_people(profile, summaries, only_person, check_only=check_assignments)
     else:
         groups, warnings = read_groups(profile, summaries), []
     if only_group is not None:
@@ -359,7 +418,8 @@ def build_report(profile, summaries, as_of, *, only_group=None, people=False, on
             coverage = (f'<details><summary>Assignment coverage · {len(projects)} '
                         f'{"project" if len(projects) == 1 else "projects"} checked · '
                         f'{excluded} excluded</summary>{coverage}</details>')
-        if not groups:
+        coverage += assignment_status(checks, show_rows=only_person is None)
+        if not groups and not check_assignments:
             coverage += '<p class="warning">No assigned activities found. Check the assignment columns.</p>'
     views = []
     for i, (group, tasks) in enumerate(groups.items()):
@@ -373,14 +433,22 @@ def build_report(profile, summaries, as_of, *, only_group=None, people=False, on
                 else 'Choose a group to see its schedule. ')
     links = ('Project links open the source sheets. '
              if any(t.link for tasks in groups.values() for t in tasks) else '')
+    hint += ('Dates include the finish day. Overlaps show when projects run together. '
+             'Check staffing and hours before judging capacity.')
+    display = f'<div class="views" role="radiogroup" aria-label="{target}">{"".join(views)}</div>'
+    footer = f'{links}Print the selected view or save it as a PDF.'
+    if check_assignments:
+        hint = ('Each task needs at least one person. Summary rows and empty rows are skipped. '
+                'Confirm exceptions such as holidays and waiting periods.')
+        display = ''
+        footer = 'Read-only assignment check. No schedules were changed.'
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{styles}</style></head>
 <body><main><header><div>Schedule review &nbsp; / &nbsp; {fmt(as_of)}</div><h1>{title}</h1>
-<p>{hint}Dates include the finish day. Overlaps show when projects run together.
-Check staffing and hours before judging capacity.</p>{coverage}</header>
-<div class="views" role="radiogroup" aria-label="{target}">{''.join(views)}</div>
-<footer>{note}<p>{links}Print the selected view or save it as a PDF.</p>
+<p>{hint}</p>{coverage}</header>
+{display}
+<footer>{note}<p>{footer}</p>
 </footer></main></body></html>"""
 
 
@@ -394,16 +462,19 @@ def main():
     mode.add_argument('--group', help='Include only this exact group in the report')
     mode.add_argument('--people', action='store_true', help='Switch between assigned people')
     mode.add_argument('--person', help='Include only this exact contact name or address')
+    mode.add_argument('--check-assignments', action='store_true',
+                      help='Review work without a named person before filtering')
     args = parser.parse_args()
     try:
         profile = json.loads(args.profile.read_text(encoding='utf-8'))
         sheets = [json.loads(path.read_text(encoding='utf-8')) for path in args.summaries]
         report = build_report(profile, sheets, args.as_of, only_group=args.group,
-                              people=args.people, only_person=args.person)
+                              people=args.people, only_person=args.person,
+                              check_assignments=args.check_assignments)
         with args.output.open('x', encoding='utf-8') as out:
             out.write(report)
     except (KeyError, OSError, ValueError, TypeError, OverflowError, AttributeError) as exc:
-        parser.exit(1, f'Cannot render group review: {exc}\n')
+        parser.exit(1, f'Cannot render workload review: {exc}\n')
 
 
 if __name__ == '__main__':

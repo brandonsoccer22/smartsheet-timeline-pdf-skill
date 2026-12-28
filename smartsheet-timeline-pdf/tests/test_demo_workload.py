@@ -16,4 +16,6 @@ class PracticeWorkloadTests(TestCase):
             self.assertNotIn('href=', page)
             self.assertEqual('Jordan Lee' in page, 'people' in mode)
             self.assertEqual('Delivery' in page, 'people' in mode)
+            self.assertIn('1 of 4 tasks without assignments', page)
+            self.assertEqual('Final inspection' in page, 'people' in mode)
             self.assertEqual(page.count('<section>'), 3 if 'people' in mode else 1)
