@@ -76,6 +76,69 @@ class SmartsheetApiTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'changed'):
             fetch_summary(TOKEN, 876, COLUMNS)
 
+    def assigned_sheet(self, kind, **cell):
+        sheet = deepcopy(self.sheet)
+        sheet['columns'].append({'id': 25, 'index': 4, 'title': 'Assigned To', 'type': kind})
+        sheet['rows'][1]['cells'].append(dict(cell, columnId=25))
+        return sheet
+
+    def test_assignments_are_opt_in_and_preserve_only_selected_identity_fields(self):
+        email = 'team' + '@' + 'example.invalid'
+        contacts = [{'objectType': 'CONTACT', 'email': email, 'name': 'Example Team',
+                     'userId': 'private-id', 'imageId': 'private-image'},
+                    {'objectType': 'CONTACT', 'name': 'Other Team'}]
+        sheet = self.assigned_sheet('MULTI_CONTACT_LIST', value='Example Team, Other Team',
+                                    objectValue={'objectType': 'MULTI_CONTACT', 'values': contacts})
+        self.respond(sheet, {'version': 0})
+        default = fetch_summary(TOKEN, 876, COLUMNS)
+        self.assertNotIn(email, str(default))
+        self.assertNotIn('Example Team', str(default))
+        self.assertNotIn('objectValue', self.client.request.call_args_list[0].args[1])
+        self.respond(*[{**sheet, 'rows': [r]} for r in sheet['rows']], {'version': 0})
+        summary = fetch_summary(TOKEN, 876, COLUMNS, assignee_column='Assigned To')
+        for call in self.client.request.call_args_list[-3:-1]:
+            self.assertIn('include=source,objectValue&level=2', call.args[1])
+            self.assertEqual(call.args[0], 'GET')
+        self.assertEqual(summary['metadata']['columnsSelected'], 'Activity, Begins, Ends, Assigned To')
+        self.assertEqual(summary['rows'][0]['cells'][3], {'columnIndex': 4, 'value': None})
+        self.assertEqual(summary['rows'][1]['cells'][3]['value'],
+                         [{'name': 'Example Team', 'email': email}, {'name': 'Other Team'}])
+        for row, original in zip(summary['rows'], default['rows']):
+            self.assertEqual({**row, 'cells': row['cells'][:3]}, original)
+        for omitted in ('private-id', 'private-image', 'sensitive', TOKEN):
+            self.assertNotIn(omitted, str(summary))
+
+    def test_single_contacts_and_text_assignments(self):
+        email = 'person' + '@' + 'example.invalid'
+        for kind, cell, expected in (
+                ('CONTACT_LIST', {'value': email, 'displayValue': 'A B'}, [{'name': 'A B', 'email': email}]),
+                ('CONTACT_LIST', {'objectValue': {'objectType': 'CONTACT', 'email': email},
+                                  'displayValue': 'A B'}, [{'name': 'A B', 'email': email}]),
+                ('CONTACT_LIST', {'objectValue': {'objectType': 'CONTACT', 'name': 'A B'},
+                                  'value': email}, [{'name': 'A B', 'email': email}]),
+                ('CONTACT_LIST', {'value': 'A B'}, 'A B'),
+                ('TEXT_NUMBER', {'value': ' A B '}, 'A B'),
+                ('TEXT_NUMBER', {'value': ' '}, None)):
+            with self.subTest(kind=kind, cell=cell):
+                self.respond(self.assigned_sheet(kind, **cell), {'version': 0})
+                summary = fetch_summary(TOKEN, 876, COLUMNS, assignee_column='Assigned To')
+                self.assertEqual(summary['rows'][1]['cells'][3]['value'], expected)
+
+    def test_requires_exact_assignment_column_and_complete_contact_data(self):
+        for title in (' ', 'Activity', 'Ends'):
+            with self.assertRaises(ValueError):
+                fetch_summary(TOKEN, 876, COLUMNS, assignee_column=title)
+        self.https.assert_not_called()
+        duplicate = self.assigned_sheet('CONTACT_LIST')
+        duplicate['columns'].append(dict(duplicate['columns'][-1], id=26, index=5))
+        for sheet in (self.sheet, duplicate, self.assigned_sheet('CHECKBOX'),
+                      self.assigned_sheet('MULTI_CONTACT_LIST', value='A, B'),
+                      self.assigned_sheet('MULTI_CONTACT_LIST', objectValue={
+                          'objectType': 'MULTI_CONTACT', 'values': [{'name': 'A'}, {'userId': 'X'}]})):
+            self.respond(sheet, {'version': 0})
+            with self.assertRaises(ValueError):
+                fetch_summary(TOKEN, 876, COLUMNS, assignee_column='Assigned To')
+
     def test_rejects_changed_incomplete_or_repeated_pages(self):
         first, last = [{**self.sheet, 'rows': [r]} for r in self.sheet['rows']]
         for change in ({'rows': []}, {'rows': first['rows']}, {'version': 1}, {'id': 877},

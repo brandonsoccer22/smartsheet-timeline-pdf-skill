@@ -89,6 +89,13 @@ class ApiExhibitTests(TestCase):
         self.command('snapshot', '--sheet-id', 1001, destination)
         self.assertEqual(read(destination), self.summary)
         self.assertNotIn(self.settings[cfg.TOKEN], destination.read_text())
+        self.assertIsNone(self.fetch.call_args.kwargs['assignee_column'])
+
+    def test_snapshot_assignment_column_is_only_requested_explicitly(self):
+        destination = self.base / 'people.json'
+        self.command('snapshot', '--sheet-id', 1001, '--assignee-column', 'Task owner', destination)
+        self.assertEqual(self.fetch.call_args.kwargs['assignee_column'], 'Task owner')
+        self.assertEqual(read(destination), self.summary)
 
     def test_rejects_wrong_assets_and_missing_token_before_network(self):
         self.command('snapshot', '--sheet-id', 1234, self.pdf, error='saved sheet')

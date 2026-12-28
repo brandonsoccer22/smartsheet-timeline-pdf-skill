@@ -59,7 +59,7 @@ def run(args):
         raise ValueError('Use the numeric ID of a saved sheet, separate from the native template.')
     if output.exists():
         raise ValueError('Choose a fresh output path. Existing files are never overwritten.')
-    summary = fetch_summary(token, sheet_id, columns)
+    summary = fetch_summary(token, sheet_id, columns, assignee_column=getattr(args, 'assignee_column', None))
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.command == 'snapshot':
         save_json(output, summary)
@@ -81,8 +81,10 @@ def main():
                          help='Bind a verified existing schedule without claiming a template origin')
     rendering = commands.add_parser('render', help='Refresh a PDF using previously verified rows')
     rendering.add_argument('--colors', type=Path)
-    snapshot = commands.add_parser('snapshot', help='Save only task and schedule columns for local reports')
+    snapshot = commands.add_parser('snapshot', help='Save task dates and optional assignments for local reports')
     snapshot.add_argument('--sheet-id', type=int, required=True)
+    snapshot.add_argument('--assignee-column',
+                          help='Exact assignment column title. Private snapshots may include contact emails.')
     for command in (binding, rendering):
         command.add_argument('--project', type=Path, help='Override the configured project JSON')
     for command in (rendering, snapshot):
