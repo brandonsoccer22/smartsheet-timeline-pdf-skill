@@ -1,0 +1,17 @@
+{
+  "workspace_id": null,
+  "name": "",
+  "starts": [
+    {"key": "design", "label": "Design start", "row": 3, "task": "Site layout", "date": ""},
+    {"key": "site", "label": "Site preparation start", "row": 6, "task": "Site preparation", "date": ""},
+    {"key": "assembly", "label": "Assembly start", "row": 13, "task": "Assembly", "date": ""}
+  ],
+  "project": {
+    "title": "",
+    "owner": "",
+    "project": "",
+    "location": "",
+    "caption": ["PROPOSED PROJECT", "TIMELINE"],
+    "exhibit": ""
+  }
+}

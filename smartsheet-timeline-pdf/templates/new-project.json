@@ -1,0 +1,17 @@
+{
+  "workspace_id": 1000,
+  "name": "TEST ONLY - North Plant",
+  "starts": [
+    {"row": 3, "task": "Site layout", "date": "2027-02-01"},
+    {"row": 6, "task": "Site preparation", "date": "2027-07-12"},
+    {"row": 13, "task": "Assembly", "date": "2027-05-06"}
+  ],
+  "project": {
+    "title": "TEST ONLY - North Plant - Illustrative Schedule",
+    "owner": "EXAMPLE OWNER",
+    "project": "NORTH PLANT",
+    "location": "EXAMPLE SITE",
+    "caption": ["TEST SCHEDULE", "DO NOT USE"],
+    "exhibit": "TEST ONLY"
+  }
+}
